@@ -1,10 +1,9 @@
 # Skill health — 2026-12-05
 
-563 skills audited, 25 links probed, 3 dead.
+563 skills audited, 25 links probed, 2 dead.
 13 need attention:
 
 ## 123456-password-used-in-danish-cpr-data.md (234971 chars)
-- dead link (404): https://x.com/CoffeReport/status/2108512805481521224
 - dead link (404): https://hackerfeeds.com/news/123456-password-used-in-danish-cpr-data-b
 
 ## a-brief-history-of-windows-scroll-bar-sh.md (62856 chars)
