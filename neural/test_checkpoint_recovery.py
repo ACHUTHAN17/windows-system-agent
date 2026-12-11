@@ -34,6 +34,9 @@ class CheckpointRecovery(unittest.TestCase):
                 for name, weight in expected["state_dict"].items():
                     torch.testing.assert_close(restored["state_dict"][name], weight, rtol=0, atol=0)
                 self.assertEqual(previous.read_bytes(), backup)
+                daily = list((root / "daily").glob("*.pt"))
+                self.assertEqual(len(daily), 1)
+                self.assertEqual(torch.load(daily[0], weights_only=True)["training"]["cumulativeSteps"], 1)
                 good = checkpoint.read_bytes()
                 with self.assertRaises(ValueError):
                     train.train(config, 0)

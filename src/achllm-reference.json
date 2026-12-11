@@ -1,0 +1,34 @@
+[
+  {
+    "title": "Vector retrieval",
+    "text": "Vector retrieval is a way to find passages by comparing a query vector with indexed document vectors. AchLLM uses sparse vectors built from words and checks that the passage also contains the relevant terms."
+  },
+  {
+    "title": "Retrieval-augmented generation",
+    "text": "Retrieval-augmented generation (RAG) is a method that retrieves passages relevant to a question and uses them as evidence for an answer. A source citation lets a reader inspect that evidence."
+  },
+  {
+    "title": "Natural language processing",
+    "text": "Natural language processing (NLP) is the study of computational methods for working with human language. AchLLM normalizes Unicode and tokenizes the question before searching its reference passages."
+  },
+  {
+    "title": "Checkpoint",
+    "text": "A checkpoint is a saved training state containing model weights, optimizer state, and the information needed to resume training. Daily snapshots provide an older restore point if a recent save is damaged."
+  },
+  {
+    "title": "Vector RAG",
+    "text": "Vector RAG (VRAG) is retrieval-augmented generation that finds supporting passages by comparing vectors. In AchLLM the text search also checks exact topic words before returning evidence."
+  },
+  {
+    "title": "Training replay",
+    "text": "Training replay is the practice of revisiting previous training examples during later optimization steps. Held-out evaluation examples must stay outside the replay pool."
+  },
+  {
+    "title": "Tokenization",
+    "text": "Tokenization is the process of breaking text into units that a model or search system can process. AchLLM uses UTF-8 bytes for its decoder and Unicode words for its reference search."
+  },
+  {
+    "title": "Hallucination",
+    "text": "A hallucination is an answer that presents unsupported or incorrect information as fact. Checking source passages and declining unsupported questions can reduce this risk."
+  }
+]

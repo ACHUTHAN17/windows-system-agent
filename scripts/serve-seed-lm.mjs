@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { completeSeedLm } from '../src/seed-lm.js';
-import { ACHLLM_FOUNDER, queueDonatedChat } from '../src/seed-training.js';
+import { queueDonatedChat } from '../src/seed-training.js';
 import { validateReadOnlyPlan } from '../src/achllm-agent-readiness.js';
 import { answerAchllmChat, neuralGenerationReady } from '../src/achllm-chat.js';
 import { searchRag } from '../src/achllm-rag.js';
@@ -72,11 +72,8 @@ const server = http.createServer(async (req, res) => {
     const messages = Array.isArray(body.messages) ? body.messages : [];
     const prompt = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
     const latestUserText = [...messages].reverse().find((m) => m?.role === 'user')?.content || prompt;
-    const identityQuestion = /\b(?:who (?:is|are)|name|identify).{0,80}\b(?:godfather|founder|creator)|\b(?:godfather|founder|creator).{0,80}\b(?:achllm|model)\b/i.test(prompt);
     const fallback = completeSeedLm(currentModel(), prompt, { maxBytes: Math.min(256, Number(body.max_tokens || 160)) });
-    const response = identityQuestion
-      ? { mode: 'identity', content: `${ACHLLM_FOUNDER} is the Godfather of AchLLM.` }
-      : answerAchllmChat(root, latestUserText);
+    const response = answerAchllmChat(root, latestUserText);
     const reliableContent = response.content || fallback || 'I do not have a reliable answer yet.';
     if (requestedModel === 'achllm-neural') {
       const neural = await requestNeuralChat(body);

@@ -4,9 +4,11 @@
 // presenting unstable neural completions as facts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { searchRag } from './achllm-rag.js';
+import { teacherCurriculumRecords } from './teacher-curriculum.js';
+import { ACHLLM_FOUNDER } from './seed-training.js';
+import { isPageChrome, searchRag, topicTerms } from './achllm-rag.js';
 
-const STOP = new Set('about after again also among and are because been before being between both but can cannot could did does each for from had has have how into its just like more most not only other our out over should some such than that the their then there these this those through too use used using want was were what when where which who why will with would you your'.split(' '));
+const lessons = teacherCurriculumRecords().map(row => row.text.slice(6).split('\nassistant: '));
 const cache = new Map();
 const FOUNDATION = [
   { match: /\bwhat (?:is|does).{0,60}\balgorithm\b|\balgorithm\b.{0,60}\bwhat\b/i, content: 'An algorithm is a finite, ordered set of steps that transforms inputs into an intended output. Good algorithms define their inputs, outputs, and stopping condition.' },
@@ -16,9 +18,6 @@ const FOUNDATION = [
   { match: /\bwhat (?:is|does).{0,60}\b(?:computer )?network\b/i, content: 'A computer network connects devices so they can exchange data through agreed communication rules, called protocols.' },
 ];
 
-function terms(value) {
-  return [...new Set(String(value || '').toLowerCase().match(/[a-z][a-z0-9_+-]{2,}/g)?.filter((word) => !STOP.has(word)) || [])];
-}
 
 function corpusAt(root) {
   const file = path.join(root, 'models', 'seed-data', 'chat-code-corpus.txt');
@@ -62,23 +61,34 @@ export function answerAchllmChat(root, prompt) {
   if (/^(?:hi+|hello|hey|yo)[\s!.]*$/i.test(question)) {
     return { mode: 'chat', content: 'Hi — I am AchLLM. I answer from my attributable training corpus while the neural model continues training and evaluation.' };
   }
+  const request = question.replace(/^(?:hi+|hello|hey|yo)\b[\s,!.:—-]*(?:achllm\b[\s,!.:—-]*)?/i, '').trim();
+  if (/^(?:what(?:'s| is) your name|who are you|what are you called|introduce yourself)[?!. ]*$/i.test(request))
+    return { mode: 'identity', content: 'I am AchLLM, the WinAgent chat and code assistant.' };
+  if (/^(?:who (?:created|built|developed|founded) (?:you|achllm)|who is (?:your|achllm.s|the) (?:founder|creator|godfather)(?: of achllm)?)[?!. ]*$/i.test(request))
+    return { mode: 'identity', content: ACHLLM_FOUNDER + ' is the Godfather of AchLLM.' };
+  const normalized = text => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim();
+  const lesson = lessons.find(([prompt]) => normalized(prompt) === normalized(request));
+  if (/\b(?:current|today.s|right now|latest|live price)\b/i.test(request)) return { mode: 'guarded', content: 'I do not have enough verified current information to answer that reliably.' };
   const foundation = FOUNDATION.find((item) => item.match.test(question));
-  if (foundation) return { mode: 'foundation', content: foundation.content };
-  const rag = searchRag(root, question, { limit: 2 });
+  if (foundation && /^(?:what is (?:an? |the )?(?:algorithm|operating system|database|computer network|coding|programming)(?: and what does it do)?)[?!. ]*$/i.test(request)) return { mode: 'foundation', content: foundation.content };
+  if (lesson) return { mode: 'curriculum', content: lesson[1] };
+  const rag = searchRag(root, request, { limit: 1 });
   if (rag.results.length) {
-    const evidence = rag.results.map((item) => `- ${item.text}\n  Source: ${item.source} (${item.license})`).join('\n\n');
-    return { mode: 'vector-rag', content: `Based on retrieved licensed Wikimedia reference material:\n\n${evidence}\n\nI am using local vector retrieval because the neural generator has not passed its chat-quality gate yet.` };
+    const [item] = rag.results;
+    const evidence = item.text + '\n\nSource: ' + item.source + ' (' + item.license + ')';
+    return { mode: 'vector-rag', content: evidence };
   }
-  const queryTerms = terms(question);
+  const queryTerms = topicTerms(request);
   const chunks = corpusAt(root);
   let best = '', bestScore = 0;
   for (const chunk of chunks) {
+    if (isPageChrome(chunk) || /(?:^|\\s)(?:user|assistant):/i.test(chunk)) continue;
     const value = score(queryTerms, chunk);
     if (value > bestScore) { best = chunk; bestScore = value; }
   }
   // Require enough distinct topical overlap. A generic shared word is not
   // evidence that a corpus passage answers the user's question.
-  if (queryTerms.length >= 2 && bestScore >= 0.5 && best) {
+  if (queryTerms.length >= 2 && bestScore >= 0.75 && best) {
     const excerpt = best.slice(0, 900).replace(/\s+/g, ' ').trim();
     return {
       mode: 'retrieval',

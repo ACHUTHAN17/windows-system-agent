@@ -120,7 +120,7 @@ export function appendRecords(root, records, { corpusName = 'chat-code-corpus.tx
   });
   if (!accepted.length) return 0;
   const corpus = accepted.map((record) => `${record.title}\n${record.text}\n`).join('\n');
-  fs.appendFileSync(path.join(dir, corpusName), corpus);
+  fs.appendFileSync(path.join(dir, corpusName), '\n' + corpus);
   fs.appendFileSync(manifest, accepted.map((record) => JSON.stringify({ ...record, text: undefined })).join('\n') + '\n');
   // Keep attributed source text in a separate, bounded RAG input. The manifest
   // deliberately excludes text, so retrieval cannot be reconstructed from it.

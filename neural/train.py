@@ -152,6 +152,8 @@ def corpus_documents(files: Iterable[Path]) -> tuple[list[str], list[dict[str, s
         source = file.read_text(encoding="utf-8", errors="strict")
         for chunk in source.split("\n\n"):
             text = chunk.strip()
+            if any(marker in text.casefold() for marker in ("donor-advised fund", "other ways to give", "email reminder", "toggle the table of contents")):
+                continue
             if len(text.encode("utf-8")) < 80:
                 continue
             digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -259,6 +261,39 @@ def atomic_torch_save(value: object, target: Path, max_bytes: int, rotate: bool)
         temporary.unlink(missing_ok=True)
 
 
+def archive_daily_checkpoint(target: Path, date: str, retain: int = 14) -> None:
+    """Keep the first successful UTC save each day, including optimizer and sampler."""
+    daily = target.parent / "daily"
+    daily.mkdir(exist_ok=True)
+    destination = daily / f"{date}.pt"
+    if destination.exists():
+        return
+    with tempfile.NamedTemporaryFile(dir=daily, delete=False) as handle:
+        pending = Path(handle.name)
+    try:
+        shutil.copyfile(target, pending)
+        with pending.open("rb+") as saved:
+            os.fsync(saved.fileno())
+        try:
+            os.link(pending, destination)
+        except FileExistsError:
+            pass
+    finally:
+        pending.unlink(missing_ok=True)
+    for old in sorted(daily.glob("????-??-??.pt"))[:-retain]:
+        old.unlink()
+
+
+def grounded_replay(documents, provenance, training_set):
+    """Allow retrieved examples only when their original article is in training."""
+    file = ROOT / "models" / "achllm-rag" / "grounded-replay.json"
+    if not file.exists():
+        return []
+    allowed = {record["sha256"] for document, record in zip(documents, provenance) if document in training_set}
+    return [as_chat_document("user: " + row["question"] + "\nassistant: " + row["answer"])
+            for row in json.loads(file.read_text(encoding="utf-8")) if row["sourceDoc"] in allowed]
+
+
 def atomic_json(value: object, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, prefix=f".{target.name}.", delete=False) as handle:
@@ -283,6 +318,7 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
     documents, provenance = corpus_documents(DEFAULT_CORPORA)
     train_docs, validation_docs, heldout_docs = deterministic_split(documents)
     train_rows = encoded_documents(train_docs, tokenizer)
+    replay_rows = encoded_documents(grounded_replay(documents, provenance, set(train_docs)), tokenizer)
     validation_rows = encoded_documents(validation_docs, tokenizer)
     heldout_rows = encoded_documents(heldout_docs, tokenizer)
     model = TinyDecoder(config)
@@ -314,8 +350,11 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
         raise RuntimeError("No usable checkpoint. Existing saves preserved.")
     started = time.time()
     losses: list[float] = []
-    for _ in range(config.steps):
-        inputs, targets = batch_from(train_rows, config, generator)
+    replay_steps = 0
+    for step in range(config.steps):
+        replay = bool(replay_rows) and (cumulative_steps + step) % 4 == 3
+        replay_steps += int(replay)
+        inputs, targets = batch_from(replay_rows if replay else train_rows, config, generator)
         optimizer.zero_grad(set_to_none=True)
         logits = model(inputs)
         loss = nn.functional.cross_entropy(logits.reshape(-1, VOCAB_SIZE), targets.reshape(-1))
@@ -338,10 +377,11 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
         "sampler": generator.getstate(),
         "torch_rng": torch.get_rng_state(),
         "metrics": {"lastTrainLoss": losses[-1], "meanTrainLoss": sum(losses) / len(losses), "validationLoss": validation_loss, "heldoutLoss": heldout_loss},
-        "training": {"resumedFrom": resumed_from, "cycleSteps": config.steps, "cumulativeSteps": cumulative_steps + config.steps},
+        "training": {"resumedFrom": resumed_from, "cycleSteps": config.steps, "groundedReplaySteps": replay_steps, "groundedReplayExamples": len(replay_rows), "cumulativeSteps": cumulative_steps + config.steps},
         "provenance": provenance,
     }
     atomic_torch_save(checkpoint, CHECKPOINT, max_checkpoint_mb * 1024 * 1024, loaded == CHECKPOINT)
+    archive_daily_checkpoint(CHECKPOINT, checkpoint["createdAt"][:10])
     size = CHECKPOINT.stat().st_size
     training_set = set(train_docs)
     sources = Counter(record["file"] for document, record in zip(documents, provenance) if document in training_set)

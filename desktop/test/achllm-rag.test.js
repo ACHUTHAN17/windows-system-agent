@@ -38,3 +38,18 @@ test('RAG search reads only the persisted Wikipedia index', async () => {
     assert.equal(rag.verifyRagIndex(corrupted), false);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('references ground topical questions and reject page chrome and unrelated questions', async () => {
+  const { projectReferences, buildAndWriteRagIndex, searchRag } = await import('../../src/achllm-rag.js');
+  const { appendRecords } = await import('../../src/seed-training.js');
+  const { answerAchllmChat } = await import('../../src/achllm-chat.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'achllm-replay-'));
+  try {
+    appendRecords(root, [...projectReferences(), { id: 'banner', title: 'Artificial intelligence', source: 'https://en.wikipedia.org/wiki/Artificial_intelligence', license: 'CC BY-SA 4.0 and GFDL', text: 'Artificial intelligence is interesting. Other ways to give Donor-Advised Fund.' }]);
+    assert.ok(buildAndWriteRagIndex(root).replayExamples >= 4);
+    assert.match(answerAchllmChat(root, 'Hello AchLLM! What is your name?').content, /I am AchLLM/);
+    assert.match(answerAchllmChat(root, 'What is vector retrieval?').content, /comparing a query vector/);
+    assert.deepEqual(searchRag(root, 'donor-advised fund').results, []);
+    assert.equal(answerAchllmChat(root, 'Who won the Zorblax orbital derby?').mode, 'guarded');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
