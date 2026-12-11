@@ -49,7 +49,7 @@ def output_health(text: str) -> dict[str, object]:
     normalized = " ".join(str(text or "").split())
     words = re.findall(r"[A-Za-z0-9_]+", normalized.lower())
     unique_ratio = len(set(words)) / max(1, len(words))
-    longest_run = max((len(run) for run in re.findall(r"(.)\1*", normalized)), default=0)
+    longest_run = max((len(run.group()) for run in re.finditer(r"(.)\1*", normalized)), default=0)
     repeated_word = max((words.count(word) for word in set(words)), default=0)
     reasons: list[str] = []
     if len(words) < 3:

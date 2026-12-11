@@ -384,22 +384,34 @@
         flex-direction: column;
       }
     }
+    body { background: #101418; }
+    .wrap { max-width: 1160px; }
+    .card, .panel, details { background: #171c21; border-color: #354049; border-radius: 8px; }
+    .status { align-self: start; }
+    nav { display: flex; flex-wrap: wrap; gap: 1.5rem; padding: 1rem 0; margin: 1rem 0; border-block: 1px solid var(--line); }
+    nav a { color: #a9d8ca; }
+    details { margin: 1rem 0; padding: 1rem; border: 1px solid var(--line); }
+    summary { font-weight: 650; cursor: pointer; }
+    #sources li { margin: .4rem 0; overflow-wrap: anywhere; }
   </style>
   <main class="wrap">
     <header class="hero">
       <div>
-        <div class="eyebrow">AchLLM · live evidence dashboard</div>
-        <h1>Charts, traces, and a live test.</h1>
-        <div class="sub">
-          All graphics describe real model telemetry and evaluation evidence.
-          They do not claim unmeasured frontier-model capability.
-        </div>
+        <div class="eyebrow">AchLLM</div>
+        <h1>Training dashboard</h1>
       </div>
       <div class="status">
         <b id="publication">Loading telemetry…</b
         ><small id="updated">Waiting for server</small>
       </div>
     </header>
+    <nav aria-label="Dashboard"><a href="#sources">Training data</a><a href="#analysis">Metrics and charts</a><a href="#test-chat">Chat</a></nav>
+    <section class="panel" id="sources">
+      <h2>Neural training data</h2>
+      <ul id="source-list"></ul>
+      <p id="save-info">Waiting for checkpoint details…</p>
+    </section>
+    <details id="analysis"><summary>Training metrics and charts</summary>
     <section class="cards">
       <div class="card">
         <div class="label">Checkpoint</div>
@@ -577,7 +589,8 @@
         <tbody id="benchmark-table"></tbody>
       </table>
     </section>
-    <section class="panel chat">
+    </details>
+    <section class="panel chat" id="test-chat">
       <h2>Test AchLLM</h2>
       <p>
         Credentials are kept only in this browser session and are sent only to
@@ -592,6 +605,7 @@
           placeholder="Hosted model endpoint"
         /><input
           id="user"
+          value="achu"
           aria-label="Gateway username"
           autocomplete="username"
           placeholder="Gateway username"
@@ -986,6 +1000,16 @@ function benchmarks(data) {
             ? "✓ Published telemetry"
             : "Telemetry pending";
         q("#checkpoint").textContent = bytes(s.checkpoint?.trainedBytes);
+        const sources = Object.entries(s.neural?.trainingSources || {});
+        q("#source-list").replaceChildren(...sources.map(([name, count]) => {
+          const row = document.createElement("li");
+          row.textContent = name.split("/").pop() + " · " + n(count) + " documents in training split";
+          return row;
+        }));
+        q("#save-info").textContent = sources.length
+          ? "Checkpoint saved " + new Date(s.neural.savedAt).toLocaleString() +
+            (s.neural.previousSaveAvailable ? " · Previous checkpoint retained" : " · First save")
+          : "This checkpoint predates source reporting. Counts appear after the updated trainer saves.";
         q("#checkpoint-detail").textContent = `${n(s.checkpoint?.trainedBytes)} bytes processed`;
         q("#chat").textContent = n(t.chatRecords);
         q("#code").textContent = n(t.codeRecords);
@@ -1010,7 +1034,6 @@ function benchmarks(data) {
       }
     }
     q("#endpoint").value =
-      new URLSearchParams(location.search).get("api") ||
       "https://8081-agq4tef7viwwfkokmqm7qcstem.instabox.tech/v1/chat/completions";
     q("#send").onclick = async () => {
       const endpoint = q("#endpoint").value.trim(),
@@ -1037,6 +1060,9 @@ function benchmarks(data) {
             max_tokens: 160,
           }),
         });
+        if (r.status === 401) throw new Error("Gateway rejected the login. Enter the username and the 14+ character password created on the server.");
+        if (!r.headers.get("content-type")?.includes("application/json"))
+          throw new Error("Gateway returned HTTP " + r.status + ". Check that the training server is awake.");
         const data = await r.json();
         if (!r.ok)
           throw new Error(

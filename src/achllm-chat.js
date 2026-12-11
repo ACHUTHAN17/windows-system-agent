@@ -59,7 +59,7 @@ export function neuralGenerationReady(root) {
 export function answerAchllmChat(root, prompt) {
   const question = String(prompt || '').trim();
   if (!question) return { mode: 'guarded', content: 'Please enter a question or task.' };
-  if (/^(?:hi|hello|hey|yo)(?:\s|!|\.|$)/i.test(question)) {
+  if (/^(?:hi+|hello|hey|yo)[\s!.]*$/i.test(question)) {
     return { mode: 'chat', content: 'Hi — I am AchLLM. I answer from my attributable training corpus while the neural model continues training and evaluation.' };
   }
   const foundation = FOUNDATION.find((item) => item.match.test(question));

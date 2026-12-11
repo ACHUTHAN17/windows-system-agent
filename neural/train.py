@@ -12,6 +12,8 @@ import hashlib
 import json
 import os
 import random
+import shutil
+from collections import Counter
 import tempfile
 import time
 from dataclasses import asdict, dataclass
@@ -231,12 +233,27 @@ def compatible_checkpoint(checkpoint: object, config: Config) -> bool:
     return all(saved.get(key) == getattr(config, key) for key in ("context", "width", "layers", "heads", "dropout"))
 
 
-def atomic_torch_save(value: object, target: Path) -> None:
+def atomic_torch_save(value: object, target: Path, max_bytes: int, rotate: bool) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=target.parent, prefix=f".{target.name}.", delete=False) as handle:
         temporary = Path(handle.name)
     try:
         torch.save(value, temporary)
+        if temporary.stat().st_size > max_bytes:
+            raise ValueError("Checkpoint exceeds storage limit. Previous saves are intact.")
+        with temporary.open("rb+") as saved:
+            os.fsync(saved.fileno())
+        if rotate:
+            backup = target.with_suffix(".previous.pt")
+            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as handle:
+                pending = Path(handle.name)
+            try:
+                shutil.copyfile(target, pending)
+                with pending.open("rb+") as saved:
+                    os.fsync(saved.fileno())
+                os.replace(pending, backup)
+            finally:
+                pending.unlink(missing_ok=True)
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
@@ -271,16 +288,30 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
     model = TinyDecoder(config)
     resumed_from = None
     cumulative_steps = 0
-    if CHECKPOINT.exists():
-        try:
-            previous = torch.load(CHECKPOINT, map_location="cpu", weights_only=False)
-            if compatible_checkpoint(previous, config):
-                model.load_state_dict(previous["state_dict"])
-                resumed_from = previous.get("createdAt")
-                cumulative_steps = int(previous.get("training", {}).get("cumulativeSteps", 0))
-        except Exception as error:
-            print(f"Ignoring incompatible neural checkpoint: {error}", flush=True)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay)
+    candidates = [p for p in (CHECKPOINT, CHECKPOINT.with_suffix(".previous.pt")) if p.exists()]
+    loaded = None
+    for candidate in candidates:
+        try:
+            previous = torch.load(candidate, map_location="cpu", weights_only=True)
+            if not compatible_checkpoint(previous, config):
+                raise ValueError("incompatible architecture")
+            model.load_state_dict(previous["state_dict"])
+            if "optimizer" in previous:
+                optimizer.load_state_dict(previous["optimizer"])
+            resumed_from = previous["createdAt"]
+            cumulative_steps = int(previous["training"]["cumulativeSteps"])
+            generator.seed(config.seed + cumulative_steps)
+            torch.manual_seed(config.seed + cumulative_steps)
+            if "sampler" in previous:
+                generator.setstate(previous["sampler"])
+                torch.set_rng_state(previous["torch_rng"])
+            loaded = candidate
+            break
+        except Exception as error:
+            print(f"Could not resume {candidate.name}: {error}", flush=True)
+    if candidates and loaded is None:
+        raise RuntimeError("No usable checkpoint. Existing saves preserved.")
     started = time.time()
     losses: list[float] = []
     for _ in range(config.steps):
@@ -303,15 +334,17 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
         "config": asdict(config),
         "vocab": {"kind": "utf8-byte", "size": VOCAB_SIZE, "pad": PAD, "bos": BOS, "eos": EOS, "byteOffset": BYTE_OFFSET, "normalization": "raw UTF-8 bytes; preserves every Unicode code point without unknown tokens"},
         "state_dict": model.state_dict(),
+        "optimizer": optimizer.state_dict(),
+        "sampler": generator.getstate(),
+        "torch_rng": torch.get_rng_state(),
         "metrics": {"lastTrainLoss": losses[-1], "meanTrainLoss": sum(losses) / len(losses), "validationLoss": validation_loss, "heldoutLoss": heldout_loss},
         "training": {"resumedFrom": resumed_from, "cycleSteps": config.steps, "cumulativeSteps": cumulative_steps + config.steps},
         "provenance": provenance,
     }
-    atomic_torch_save(checkpoint, CHECKPOINT)
+    atomic_torch_save(checkpoint, CHECKPOINT, max_checkpoint_mb * 1024 * 1024, loaded == CHECKPOINT)
     size = CHECKPOINT.stat().st_size
-    if size > max_checkpoint_mb * 1024 * 1024:
-        CHECKPOINT.unlink(missing_ok=True)
-        raise ValueError(f"checkpoint exceeded {max_checkpoint_mb} MB cap and was removed")
+    training_set = set(train_docs)
+    sources = Counter(record["file"] for document, record in zip(documents, provenance) if document in training_set)
     # The estimate is explicitly architecture-based, not measured accelerator throughput.
     estimated_training_flops = int(6 * parameters * config.context * config.batch_size * config.steps)
     metadata = {
@@ -322,6 +355,8 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
         "device": "cpu",
         "checkpoint": str(CHECKPOINT.relative_to(ROOT)).replace("\\", "/"),
         "checkpointBytes": size,
+        "trainingSources": dict(sources),
+        "previousSaveAvailable": CHECKPOINT.with_suffix(".previous.pt").is_file(),
         "parameters": parameters,
         "config": asdict(config),
         "metrics": checkpoint["metrics"],
