@@ -7,7 +7,9 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=%h/winagent
 Environment=ACHLLM_NEURAL_CYCLE_SECONDS=3
-Environment=ACHLLM_NEURAL_MICRO_STEPS=1
+# Amortize process startup, corpus encoding, validation and durable writes.
+# One optimizer update still uses one example for continuity with past runs.
+Environment=ACHLLM_NEURAL_MICRO_STEPS=16
 Environment=ACHLLM_NEURAL_EVALUATE_EVERY=20
 Environment=ACHLLM_NEURAL_BATCH=1
 Environment=ACHLLM_NEURAL_MAX_MB=512
