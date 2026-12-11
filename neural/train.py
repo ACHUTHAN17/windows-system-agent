@@ -193,6 +193,30 @@ def encoded_documents(documents: Iterable[str], tokenizer: ByteTokenizer) -> lis
     return encoded
 
 
+def answer_batch(examples, config: Config, generator: random.Random):
+    """Teacher-force real answer bytes with loss masked over prompt and padding."""
+    inputs, targets = [], []
+    for _ in range(config.batch_size):
+        tokens, boundary = examples[generator.randrange(len(examples))]
+        first = generator.randrange(boundary, len(tokens))
+        start = max(0, first - config.context // 2)
+        window = tokens[start:start + config.context + 1]
+        padded = window + [PAD] * (config.context + 1 - len(window))
+        labels = [token if i + start >= boundary and i < len(window) else -100
+                  for i, token in enumerate(padded[1:], start=1)]
+        inputs.append(padded[:-1])
+        targets.append(labels)
+    return torch.tensor(inputs), torch.tensor(targets)
+
+
+def answer_example(document, tokenizer):
+    prefix, marker, answer = document.rpartition(ASSISTANT_MARKER)
+    if not marker or not answer.strip():
+        return None
+    boundary = len(tokenizer.encode(prefix + marker)) - 1
+    return tokenizer.encode(document), boundary
+
+
 def batch_from(documents: list[Tensor], config: Config, generator: random.Random) -> tuple[Tensor, Tensor]:
     rows: list[Tensor] = []
     span = config.context + 1
@@ -318,7 +342,9 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
     documents, provenance = corpus_documents(DEFAULT_CORPORA)
     train_docs, validation_docs, heldout_docs = deterministic_split(documents)
     train_rows = encoded_documents(train_docs, tokenizer)
-    replay_rows = encoded_documents(grounded_replay(documents, provenance, set(train_docs)), tokenizer)
+    replay_docs = grounded_replay(documents, provenance, set(train_docs))
+    replay_rows = [answer_example(doc, tokenizer) for doc in replay_docs]
+    games = [answer_example(doc, tokenizer) for doc in train_docs if "Given the opponent’s move, A pays " in doc]
     validation_rows = encoded_documents(validation_docs, tokenizer)
     heldout_rows = encoded_documents(heldout_docs, tokenizer)
     model = TinyDecoder(config)
@@ -351,10 +377,16 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
     started = time.time()
     losses: list[float] = []
     replay_steps = 0
+    game_steps = 0
     for step in range(config.steps):
         replay = bool(replay_rows) and (cumulative_steps + step) % 4 == 3
         replay_steps += int(replay)
-        inputs, targets = batch_from(replay_rows if replay else train_rows, config, generator)
+        game_step = bool(games) and (cumulative_steps + step) % 8 == 0
+        game_steps += int(game_step)
+        if replay or game_step:
+            inputs, targets = answer_batch(replay_rows if replay else games, config, generator)
+        else:
+            inputs, targets = batch_from(train_rows, config, generator)
         optimizer.zero_grad(set_to_none=True)
         logits = model(inputs)
         loss = nn.functional.cross_entropy(logits.reshape(-1, VOCAB_SIZE), targets.reshape(-1))
@@ -377,7 +409,7 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
         "sampler": generator.getstate(),
         "torch_rng": torch.get_rng_state(),
         "metrics": {"lastTrainLoss": losses[-1], "meanTrainLoss": sum(losses) / len(losses), "validationLoss": validation_loss, "heldoutLoss": heldout_loss},
-        "training": {"resumedFrom": resumed_from, "cycleSteps": config.steps, "groundedReplaySteps": replay_steps, "groundedReplayExamples": len(replay_rows), "cumulativeSteps": cumulative_steps + config.steps},
+        "training": {"resumedFrom": resumed_from, "cycleSteps": config.steps, "groundedReplaySteps": replay_steps, "gameAnswerSteps": game_steps, "gameExamples": len(games), "groundedReplayExamples": len(replay_rows), "cumulativeSteps": cumulative_steps + config.steps},
         "provenance": provenance,
     }
     atomic_torch_save(checkpoint, CHECKPOINT, max_checkpoint_mb * 1024 * 1024, loaded == CHECKPOINT)

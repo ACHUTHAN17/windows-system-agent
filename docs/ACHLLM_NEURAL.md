@@ -51,4 +51,10 @@ This records the real completions in `models/achllm-neural/chat-evaluation.json`
 
 The public AchLLM chat service uses a small reviewed technical foundation and attributable retrieval from the licensed local corpus while the neural model is immature. It will not surface neural generations until the checkpoint has at least 3,000 training documents, validation loss at or below 2.0, held-out loss at or below 2.2, and an independent chat evaluation that explicitly marks the checkpoint eligible. Until then, unknown questions receive an honest limitation instead of a fabricated answer.
 
-For testing, the authenticated chat surfaces always expose three choices: **AchLLM Auto**, **AchLLM Reliable**, and **AchLLM Neural**. Auto evaluates the baseline, reliable evidence layer, and neural checkpoint for every chat, then promotes neural output only after the gate passes. Direct Neural is intentionally available for inspecting the live checkpoint and labels every response as experimental.
+For testing, the authenticated chat surfaces always expose three choices: **AchLLM Auto**, **AchLLM Reliable**, and **AchLLM Neural**. Auto answers supported questions from the available evidence. Open-ended generation becomes eligible after the checkpoint passes the independent quality gate. Direct Neural is intentionally available for inspecting the live checkpoint and labels every response as experimental.
+
+## Replaying training data and daily saves
+
+The CPU trainer resumes its decoder and optimizer after every successful cycle. With 16 steps and both replay pools populated, four steps use retrieved question–answer pairs and two use computed game-theory payoff exercises. These steps use causal next-byte prediction with the loss limited to the assistant answer. The other ten steps sample the existing training corpus. Evaluation documents are excluded from replay. The same transformer and vocabulary output layer serve direct generation on the server.
+
+Daily recovery files are stored in `models/achllm-neural/daily/YYYY-MM-DD.pt`. The first completed cycle of each UTC day creates an independent copy. The latest 14 daily files are retained alongside the current and previous cycle saves. These snapshots share the server disk.

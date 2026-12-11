@@ -16,7 +16,7 @@ MAX_BODY = 65_536
 
 
 def load_model():
-    checkpoint = torch.load(CHECKPOINT, map_location="cpu", weights_only=False)
+    checkpoint = torch.load(CHECKPOINT, map_location="cpu", weights_only=True)
     if checkpoint.get("format") != "achllm-neural":
         raise ValueError("not an AchLLM neural checkpoint")
     config = Config(**checkpoint["config"])

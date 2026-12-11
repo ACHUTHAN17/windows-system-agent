@@ -9,6 +9,18 @@ import train
 
 
 class CheckpointRecovery(unittest.TestCase):
+    def test_answer_loss_excludes_prompt_and_padding(self):
+        tokenizer = train.ByteTokenizer()
+        doc = train.as_chat_document("user: Pick A or B.\nassistant: B")
+        sample = train.answer_example(doc, tokenizer)
+        config = train.Config(context=256, batch_size=1)
+        _, labels = train.answer_batch([sample], config, train.random.Random(5))
+        kept = labels[labels != -100].tolist()
+        self.assertIn(ord("B") + train.BYTE_OFFSET, kept)
+        self.assertNotIn(ord("?") + train.BYTE_OFFSET, kept)
+        self.assertNotIn(train.PAD, kept)
+        self.assertNotIn(ord("P") + train.BYTE_OFFSET, kept)
+
     def test_recovery_preserves_the_optimizer_and_sampling_sequence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

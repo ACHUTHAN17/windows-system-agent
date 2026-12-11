@@ -82,7 +82,7 @@ export function answerAchllmChat(root, prompt) {
   const chunks = corpusAt(root);
   let best = '', bestScore = 0;
   for (const chunk of chunks) {
-    if (isPageChrome(chunk) || /(?:^|\\s)(?:user|assistant):/i.test(chunk)) continue;
+    if (isPageChrome(chunk) || /(?:^|\s)(?:user|assistant):/i.test(chunk)) continue;
     const value = score(queryTerms, chunk);
     if (value > bestScore) { best = chunk; bestScore = value; }
   }

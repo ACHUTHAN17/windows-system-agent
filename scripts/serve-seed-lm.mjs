@@ -82,20 +82,20 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ id: `achllm-${Date.now()}`, object: 'chat.completion', model: requestedModel, system_fingerprint: 'achllm-neural-direct-test', choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] }));
     }
     if (requestedModel === 'achllm-auto') {
-      // Auto is a genuine three-engine coordinator: the baseline generation is
-      // calculated above, reliable retrieval supplies evidence, and the neural
-      // checkpoint is shadow-evaluated on every request. It promotes neural
-      // output only after the measured quality gate passes.
+      // A checkpoint below the evaluation gate cannot serve Auto responses.
+      // Direct Neural remains available for independent generation tests.
       let neuralContent = '';
-      try {
-        const neural = await requestNeuralChat(body);
-        neuralContent = String(neural?.choices?.[0]?.message?.content || '').trim();
-      } catch {}
-      const promoted = neuralGenerationReady(root) && Boolean(neuralContent);
+      if (response.mode === 'guarded' && neuralGenerationReady(root)) {
+        try {
+          const neural = await requestNeuralChat(body);
+          neuralContent = String(neural?.choices?.[0]?.message?.content || '').trim();
+        } catch {}
+      }
+      const promoted = Boolean(neuralContent);
       const content = promoted
         ? `[AchLLM Auto selected the neural engine after passing its quality gate.]\n\n${neuralContent}`
         : reliableContent;
-      return res.end(JSON.stringify({ id: `achllm-${Date.now()}`, object: 'chat.completion', model: requestedModel, system_fingerprint: `achllm-auto-ensemble-${promoted ? 'neural-promoted' : neuralContent ? 'neural-shadow' : 'neural-unavailable'}`, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] }));
+      return res.end(JSON.stringify({ id: `achllm-${Date.now()}`, object: 'chat.completion', model: requestedModel, system_fingerprint: `achllm-auto-ensemble-${promoted ? 'neural-promoted' : 'grounded'}`, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] }));
     }
     res.end(JSON.stringify({ id: `achllm-${Date.now()}`, object: 'chat.completion', model: requestedModel, system_fingerprint: `achllm-reliable-${response.mode}`, choices: [{ index: 0, message: { role: 'assistant', content: reliableContent }, finish_reason: 'stop' }] }));
   } catch (error) { res.statusCode = 400; res.end(JSON.stringify({ error: { message: error.message } })); }

@@ -30,5 +30,37 @@
   {
     "title": "Hallucination",
     "text": "A hallucination is an answer that presents unsupported or incorrect information as fact. Checking source passages and declining unsupported questions can reduce this risk."
+  },
+  {
+    "title": "Game theory",
+    "text": "Game theory is the study of strategic choices when each player’s outcome depends on what others do. A game specifies players, available actions and payoffs."
+  },
+  {
+    "title": "Nash equilibrium",
+    "text": "A Nash equilibrium is a set of strategies where no player can improve their payoff by changing only their own strategy. It need not produce the best outcome for the group."
+  },
+  {
+    "title": "Dominant strategy",
+    "text": "A strictly dominant strategy is an action that gives a player a higher payoff than each alternative for every possible choice by the other players."
+  },
+  {
+    "title": "Zero-sum game",
+    "text": "A zero-sum game is a game where the sum of all players’ payoffs is zero for every outcome. One player’s gain is exactly offset by others’ losses."
+  },
+  {
+    "title": "Mixed strategy",
+    "text": "A mixed strategy is a probability distribution over a player’s available pure strategies. For example, a fair coin can randomize between two moves."
+  },
+  {
+    "title": "Best response",
+    "text": "A best response is a strategy that maximizes a player’s expected payoff given the other players’ strategies. Ties can give a player several best responses."
+  },
+  {
+    "title": "Prisoner’s dilemma",
+    "text": "The prisoner’s dilemma is a game where defection is individually optimal even though both players would receive higher payoffs by cooperating together."
+  },
+  {
+    "title": "Backward induction",
+    "text": "Backward induction is a way to solve a finite sequential game by starting at the final decisions and working back toward the initial move."
   }
 ]

@@ -68,7 +68,19 @@ export function teacherCurriculumRecords() {
     text: `user: ${prompt}\nassistant: ${answer}`,
     collectedAt: '2026-11-14T00:00:00.000Z',
   }));
-  return [...original, ...sessions];
+  const games = [];
+  for (let a = 1; a <= 6; a++) {
+    for (let b = 1; b <= 6; b++) {
+      const choice = a === b ? 'Both actions' : a > b ? 'Action A' : 'Action B';
+      games.push({
+        id: 'achllm-teacher-v2-game-best-response-' + a + '-' + b,
+        source: 'AchLLM computed payoff exercises v1', title: 'Best response with known payoffs',
+        license: TEACHER_CURRICULUM_LICENSE, domain: 'chat',
+        text: 'user: Given the opponent’s move, A pays ' + a + ' and B pays ' + b + '. Which is a best response?\nassistant: ' + choice + '. The highest available payoff is ' + Math.max(a, b) + '.',
+      });
+    }
+  }
+  return [...original, ...sessions, ...games];
 }
 
 export function installTeacherCurriculum(root) {
