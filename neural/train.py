@@ -344,7 +344,9 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
     train_rows = encoded_documents(train_docs, tokenizer)
     replay_docs = grounded_replay(documents, provenance, set(train_docs))
     replay_rows = [answer_example(doc, tokenizer) for doc in replay_docs]
-    games = [answer_example(doc, tokenizer) for doc in train_docs if "Given the opponent’s move, A pays " in doc]
+    game_prompts = ("Given the opponent’s move, A pays ", " points. Which should I choose?",
+                    "Which move gives the higher payoff?", "Pick a best response.")
+    games = [answer_example(doc, tokenizer) for doc in train_docs if any(tag in doc for tag in game_prompts)]
     validation_rows = encoded_documents(validation_docs, tokenizer)
     heldout_rows = encoded_documents(heldout_docs, tokenizer)
     model = TinyDecoder(config)

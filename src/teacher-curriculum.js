@@ -80,6 +80,25 @@ export function teacherCurriculumRecords() {
       });
     }
   }
+  // Evaluation uses payoff values outside this set.
+  const values = [-3, -1, 0, 1, 2, 3, 4, 5, 6, 7, 10, 12];
+  for (const [i, a] of values.entries()) {
+    for (const [j, b] of values.entries()) {
+      const choice = a === b ? 'Both actions' : a > b ? 'Action A' : 'Action B';
+      const explanation = a === b ? 'Both pay ' + a : Math.max(a, b) + ' is greater than ' + Math.min(a, b);
+      const prompts = [
+        'A yields ' + a + ' points and B yields ' + b + ' points. Which should I choose?',
+        'Which move gives the higher payoff? B pays ' + b + ', A pays ' + a + '.',
+        'Payoffs: A = ' + a + ', B = ' + b + '. Pick a best response.',
+      ];
+      games.push({
+        id: 'achllm-teacher-v2-payoff-choice-' + a + '-' + b,
+        source: 'AchLLM computed payoff exercises v2', title: 'Compare two actions',
+        license: TEACHER_CURRICULUM_LICENSE, domain: 'chat',
+        text: 'user: ' + prompts[(i + 2 * j) % prompts.length] + '\nassistant: ' + choice + '. ' + explanation + '.',
+      });
+    }
+  }
   return [...original, ...sessions, ...games];
 }
 
