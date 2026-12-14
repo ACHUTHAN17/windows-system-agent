@@ -138,4 +138,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    torch.set_num_threads(max(1, int(os.environ.get("ACHLLM_INFERENCE_THREADS", "1"))))
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

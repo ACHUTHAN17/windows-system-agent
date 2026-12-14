@@ -75,6 +75,15 @@ def main() -> None:
         completion = complete(chat_prompt([{"role": "user", "content": case["prompt"]}]), 128, 0.0)
         health = output_health(completion)
         rows.append({**case, "completion": completion, "health": health})
+    # Values outside the 1..6 training grid test a new instance and ties.
+    payoff_rows = []
+    for a, b in [(9, 2), (4, 11), (8, 8)]:
+        expected = "Both actions" if a == b else ("Action A" if a > b else "Action B")
+        prompt = f"A yields {a} points and B yields {b} points. Which action maximizes my payoff? Start with Action A, Action B, or Both actions."
+        answer = complete(chat_prompt([{"role": "user", "content": prompt}]), 100, 0.0)
+        choice = re.match(r"^(Action A|Action B|Both actions)\b", answer.strip(), re.I)
+        payoff_rows.append({"a": a, "b": b, "answer": answer, "expected": expected,
+                            "correct": bool(choice and choice[1].casefold() == expected.casefold())})
     readable = sum(row["health"]["nonEmpty"] for row in rows)
     mechanically_healthy = sum(row["health"]["mechanicallyHealthy"] for row in rows)
     report = {
@@ -83,6 +92,7 @@ def main() -> None:
         "checkpointSha256": hashlib.sha256((ROOT / "models" / "achllm-neural" / "achllm-neural.pt").read_bytes()).hexdigest(),
         "context": config.context,
         "prompts": rows,
+        "payoffProbe": {"correct": sum(row["correct"] for row in payoff_rows), "total": len(payoff_rows), "cases": payoff_rows},
         "formatChecks": {"nonEmpty": readable, "total": len(rows)},
         "qualityGate": {
             "mechanicallyHealthy": mechanically_healthy,
