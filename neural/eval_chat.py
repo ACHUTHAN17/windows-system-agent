@@ -84,6 +84,20 @@ def main() -> None:
         choice = re.match(r"^(Action A|Action B|Both actions)\b", answer.strip(), re.I)
         payoff_rows.append({"a": a, "b": b, "answer": answer, "expected": expected,
                             "correct": bool(choice and choice[1].casefold() == expected.casefold())})
+    # Fixed regression prompts. Keep these out of the lesson file and replay pool.
+    basic_cases = [
+        ("greeting", "Hi there, AchLLM!", r"\b(hi|hello|hey)\b"),
+        ("identity", "Remind me who you are.", r"\bAchLLM\b"),
+        ("thanks", "Thanks a lot for that.", r"\b(welcome|glad|pleasure)\b"),
+        ("clarification", "Could you sort that out?", r"\b(share|which|clarify|what|details)\b"),
+        ("unknown", "What color is the notebook on my desk?", r"\b(do not know|don't know|cannot tell|can't see|need more information)\b"),
+        ("farewell", "Catch you another time.", r"\b(bye|goodbye|later)\b"),
+    ]
+    basic_rows = []
+    for kind, prompt, pattern in basic_cases:
+        answer = complete(chat_prompt([{"role": "user", "content": prompt}]), 110)
+        basic_rows.append({"kind": kind, "prompt": prompt, "answer": answer,
+                           "matched": bool(re.search(pattern, answer, re.I))})
     readable = sum(row["health"]["nonEmpty"] for row in rows)
     mechanically_healthy = sum(row["health"]["mechanicallyHealthy"] for row in rows)
     report = {
@@ -92,6 +106,7 @@ def main() -> None:
         "checkpointSha256": hashlib.sha256((ROOT / "models" / "achllm-neural" / "achllm-neural.pt").read_bytes()).hexdigest(),
         "context": config.context,
         "prompts": rows,
+        "basicChatProbe": {"matched": sum(row["matched"] for row in basic_rows), "total": len(basic_rows), "cases": basic_rows},
         "payoffProbe": {"correct": sum(row["correct"] for row in payoff_rows), "total": len(payoff_rows), "cases": payoff_rows},
         "formatChecks": {"nonEmpty": readable, "total": len(rows)},
         "qualityGate": {

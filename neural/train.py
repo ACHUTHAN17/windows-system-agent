@@ -30,6 +30,7 @@ except ImportError as exc:  # Helpful error when the optional venv is absent.
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CORPORA = (
     ROOT / "models" / "achllm.foundation.txt",
+    ROOT / "models" / "achllm.basic-chat.txt",
     ROOT / "models" / "seed-data" / "chat-code-corpus.txt",
     ROOT / "models" / "seed-data" / "reinforcement-corpus.txt",
 )
@@ -154,7 +155,7 @@ def corpus_documents(files: Iterable[Path]) -> tuple[list[str], list[dict[str, s
             text = chunk.strip()
             if any(marker in text.casefold() for marker in ("donor-advised fund", "other ways to give", "email reminder", "toggle the table of contents")):
                 continue
-            if len(text.encode("utf-8")) < 80:
+            if len(text.encode("utf-8")) < 80 and file.name != "achllm.basic-chat.txt":
                 continue
             digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
             if digest in seen:
@@ -193,13 +194,14 @@ def encoded_documents(documents: Iterable[str], tokenizer: ByteTokenizer) -> lis
     return encoded
 
 
-def answer_batch(examples, config: Config, generator: random.Random):
+def answer_batch(examples, config: Config, generator: random.Random, *, prefix_only=False):
     """Teacher-force real answer bytes with loss masked over prompt and padding."""
     inputs, targets = [], []
     for _ in range(config.batch_size):
         tokens, boundary = examples[generator.randrange(len(examples))]
-        first = generator.randrange(boundary, len(tokens))
-        start = max(0, first - config.context // 2)
+        first = boundary if prefix_only else generator.randrange(boundary, len(tokens))
+        history = config.context - 24 if prefix_only and config.context > 48 else config.context // 2
+        start = max(0, first - history)
         window = tokens[start:start + config.context + 1]
         padded = window + [PAD] * (config.context + 1 - len(window))
         labels = [token if i + start >= boundary and i < len(window) else -100
@@ -207,6 +209,21 @@ def answer_batch(examples, config: Config, generator: random.Random):
         inputs.append(padded[:-1])
         targets.append(labels)
     return torch.tensor(inputs), torch.tensor(targets)
+
+
+def choice_loss(logits, targets):
+    """Penalize the first greedy error under the verified action-label prefix."""
+    predicted = logits.detach().argmax(dim=-1)
+    wrong = targets.ne(-100) & predicted.ne(targets)
+    rows = wrong.any(dim=1).nonzero(as_tuple=True)[0]
+    if rows.numel() == 0:
+        return logits.new_zeros(()), 0
+    cols = wrong[rows].int().argmax(dim=1)
+    scores = logits[rows, cols]
+    indices = torch.arange(rows.numel(), device=logits.device)
+    mistaken = scores[indices, predicted[rows, cols]]
+    correct = scores[indices, targets[rows, cols]]
+    return nn.functional.softplus(mistaken - correct).mean(), rows.numel()
 
 
 def answer_example(document, tokenizer):
@@ -347,6 +364,17 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
     game_prompts = ("Given the opponent’s move, A pays ", " points. Which should I choose?",
                     "Which move gives the higher payoff?", "Pick a best response.")
     games = [answer_example(doc, tokenizer) for doc in train_docs if any(tag in doc for tag in game_prompts)]
+    training_members = set(train_docs)
+    chats = [answer_example(doc, tokenizer) for doc, record in zip(documents, provenance)
+             if record["file"].endswith("/achllm.basic-chat.txt") and doc in training_members]
+    choices = []
+    for doc in train_docs:
+        if any(tag in doc for tag in game_prompts):
+            prefix, _, answer = doc.rpartition(ASSISTANT_MARKER)
+            label = answer.strip().split(".", 1)[0]
+            if label in {"Action A", "Action B", "Both actions"}:
+                tokens, boundary = answer_example(prefix + ASSISTANT_MARKER + " " + label + ".", tokenizer)
+                choices.append((tokens[:-1], boundary))  # The explanation can follow the label.
     validation_rows = encoded_documents(validation_docs, tokenizer)
     heldout_rows = encoded_documents(heldout_docs, tokenizer)
     model = TinyDecoder(config)
@@ -380,18 +408,31 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
     losses: list[float] = []
     replay_steps = 0
     game_steps = 0
+    corrected_choices = 0
+    chat_steps = 0
     for step in range(config.steps):
         replay = bool(replay_rows) and (cumulative_steps + step) % 4 == 3
         replay_steps += int(replay)
         game_step = bool(games) and (cumulative_steps + step) % 8 == 0
         game_steps += int(game_step)
-        if replay or game_step:
+        chat_step = bool(chats) and (cumulative_steps + step) % 8 in (1, 2, 5)
+        chat_steps += int(chat_step)
+        verify_choice = bool(choices) and game_step and (cumulative_steps + step) % 16 == 0
+        if verify_choice:
+            inputs, targets = answer_batch(choices, config, generator, prefix_only=True)
+        elif chat_step:
+            inputs, targets = answer_batch(chats, config, generator, prefix_only=step % 2 == 1)
+        elif replay or game_step:
             inputs, targets = answer_batch(replay_rows if replay else games, config, generator)
         else:
             inputs, targets = batch_from(train_rows, config, generator)
         optimizer.zero_grad(set_to_none=True)
         logits = model(inputs)
         loss = nn.functional.cross_entropy(logits.reshape(-1, VOCAB_SIZE), targets.reshape(-1))
+        if verify_choice:
+            penalty, mistakes = choice_loss(logits, targets)
+            loss = loss + 0.25 * penalty
+            corrected_choices += mistakes
         loss.backward()
         nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
@@ -411,7 +452,7 @@ def train(config: Config, max_checkpoint_mb: int) -> dict[str, object]:
         "sampler": generator.getstate(),
         "torch_rng": torch.get_rng_state(),
         "metrics": {"lastTrainLoss": losses[-1], "meanTrainLoss": sum(losses) / len(losses), "validationLoss": validation_loss, "heldoutLoss": heldout_loss},
-        "training": {"resumedFrom": resumed_from, "cycleSteps": config.steps, "groundedReplaySteps": replay_steps, "gameAnswerSteps": game_steps, "gameExamples": len(games), "groundedReplayExamples": len(replay_rows), "cumulativeSteps": cumulative_steps + config.steps},
+        "training": {"resumedFrom": resumed_from, "cycleSteps": config.steps, "groundedReplaySteps": replay_steps, "gameAnswerSteps": game_steps, "basicChatSteps": chat_steps, "basicChatExamples": len(chats), "verifiedChoiceCorrections": corrected_choices, "gameExamples": len(games), "groundedReplayExamples": len(replay_rows), "cumulativeSteps": cumulative_steps + config.steps},
         "provenance": provenance,
     }
     atomic_torch_save(checkpoint, CHECKPOINT, max_checkpoint_mb * 1024 * 1024, loaded == CHECKPOINT)

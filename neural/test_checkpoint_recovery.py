@@ -21,6 +21,17 @@ class CheckpointRecovery(unittest.TestCase):
         self.assertNotIn(train.PAD, kept)
         self.assertNotIn(ord("P") + train.BYTE_OFFSET, kept)
 
+    def test_penalty_only_targets_first_wrong_verified_byte(self):
+        logits = torch.tensor([[[4., 0.], [1., 3.], [0., 4.]]], requires_grad=True)
+        penalty, count = train.choice_loss(logits, torch.tensor([[-100, 0, 0]]))
+        self.assertEqual(count, 1)
+        penalty.backward()
+        self.assertLess(logits.grad[0, 1, 0], 0)
+        self.assertGreater(logits.grad[0, 1, 1], 0)
+        self.assertEqual(logits.grad[0, 0].abs().sum(), 0)
+        self.assertEqual(logits.grad[0, 2].abs().sum(), 0)
+        self.assertEqual(train.choice_loss(logits, torch.tensor([[-100, 1, 1]]))[1], 0)
+
     def test_recovery_preserves_the_optimizer_and_sampling_sequence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
