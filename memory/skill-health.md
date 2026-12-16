@@ -1,10 +1,13 @@
 # Skill health — 2026-12-16
 
-563 skills audited, 25 links probed, 3 dead.
-14 need attention:
+563 skills audited, 25 links probed, 4 dead.
+15 need attention:
 
 ## 123456-password-used-in-danish-cpr-data.md (234971 chars)
 - dead link (404): https://hackerfeeds.com/news/123456-password-used-in-danish-cpr-data-b
+
+## 16-bit-windows-windows-1-x-2-x-3-0-3-1-e.md (1760 chars)
+- dead link (ERR:This operation was aborted): https://github.com/otya128/winevdm
 
 ## 3d-model-anything-capture-iphone-lidar-a.md (1305 chars)
 - dead link (418): https://gitcode.com/gh_mirrors/3d/3d-model-anything
