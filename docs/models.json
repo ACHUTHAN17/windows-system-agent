@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19T21:51:48.846Z",
+  "updated": "2026-12-19T23:49:44.947Z",
   "live": [
     {
       "id": "pollinations-openai",
@@ -7,7 +7,7 @@
       "url": "https://text.pollinations.ai/openai",
       "kind": "openai-post",
       "model": "openai",
-      "latencyMs": 321
+      "latencyMs": 336
     },
     {
       "id": "pollinations-openai-fast",
@@ -15,7 +15,7 @@
       "url": "https://text.pollinations.ai/openai",
       "kind": "openai-post",
       "model": "openai-fast",
-      "latencyMs": 224
+      "latencyMs": 157
     }
   ],
   "candidates": []
