@@ -1,10 +1,7 @@
-# Skill health — 2026-12-19
+# Skill health — 2026-12-20
 
-563 skills audited, 25 links probed, 4 dead.
-15 need attention:
-
-## 123456-password-used-in-danish-cpr-data-.md (935 chars)
-- dead link (403): https://www.thelocal.dk/20261009/cybercriminal-claims-to-have-used-sim
+563 skills audited, 25 links probed, 3 dead.
+14 need attention:
 
 ## 123456-password-used-in-danish-cpr-data.md (234971 chars)
 - dead link (404): https://hackerfeeds.com/news/123456-password-used-in-danish-cpr-data-b
