@@ -1,4 +1,4 @@
-# Skill health — 2026-12-25
+# Skill health — 2026-12-26
 
 563 skills audited, 25 links probed, 3 dead.
 14 need attention:
