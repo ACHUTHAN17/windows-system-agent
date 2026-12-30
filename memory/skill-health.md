@@ -1,16 +1,10 @@
-# Skill health — 2026-12-29
+# Skill health — 2026-12-30
 
-563 skills audited, 25 links probed, 4 dead.
-15 need attention:
-
-## 123456-password-used-in-danish-cpr-data-.md (935 chars)
-- dead link (403): https://www.thelocal.dk/20261009/cybercriminal-claims-to-have-used-sim
+563 skills audited, 25 links probed, 2 dead.
+13 need attention:
 
 ## 123456-password-used-in-danish-cpr-data.md (234971 chars)
 - dead link (404): https://hackerfeeds.com/news/123456-password-used-in-danish-cpr-data-b
-
-## 3d-model-anything-capture-iphone-lidar-a.md (1305 chars)
-- dead link (418): https://gitcode.com/gh_mirrors/3d/3d-model-anything
 
 ## a-brief-history-of-windows-scroll-bar-sh.md (62856 chars)
 - dead link (525): https://outspeaker.com/post/14780
